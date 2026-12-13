@@ -5,7 +5,8 @@ import { loadMdsiteConfigSync } from '../../utils/mdsite-config'
  * Get theme configuration from the active mdsite config
  */
 export function getDomainThemes(domain: string | undefined): Record<string, ThemeDefinition> {
-  const themes = loadMdsiteConfigSync().config.themes as Record<string, ThemeDefinition>
+  const { light, dark } = loadMdsiteConfigSync().config.themes
+  const themes = { light, dark } as Record<string, ThemeDefinition>
 
   void domain
 
@@ -39,7 +40,8 @@ export function hexToRgbTriplet(hex: string): string {
  * in sync with @nuxt/content (which lives outside the `.v-theme--light` tree).
  */
 export function buildDarkOverrideCss(): string {
-  const themes = loadMdsiteConfigSync().config.themes as Record<string, { colors: Record<string, string> }>
+  const { light, dark } = loadMdsiteConfigSync().config.themes
+  const themes = { light, dark }
   const darkTheme = Object.entries(themes).find(([name]) => name.toLowerCase().includes('dark'))?.[1]
     ?? themes.dark
 

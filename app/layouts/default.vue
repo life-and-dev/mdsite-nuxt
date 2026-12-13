@@ -1,5 +1,5 @@
 <template>
-  <div class="layout-wrapper">
+  <div class="layout-wrapper" :style="{ '--menu-width': `${sidebarWidths.menu}px`, '--toc-width': `${sidebarWidths.toc}px` }">
     <!-- App Bar -->
     <AppBar
       :sidebars-visible="mdAndUp && sidebarsVisible"
@@ -16,7 +16,7 @@
           :permanent="!isPrinting"
           absolute
           location="left"
-          width="320"
+          :width="sidebarWidths.menu"
           :touchless="true"
           :scrim="false"
           :disableRouteWatcher="true"
@@ -50,7 +50,7 @@
           :permanent="!isPrinting"
           absolute
           location="right"
-          width="320"
+          :width="sidebarWidths.toc"
           :touchless="true"
           :scrim="false"
           :disableRouteWatcher="true"
@@ -128,14 +128,20 @@
 <script setup lang="ts">
 import { useTableOfContents } from '~/composables/useTableOfContents'
 import { useNavigationTree } from '~/composables/useNavigationTree'
+import { resolveSidebarWidths } from '~/utils/sidebar-widths'
+import type { MdsiteConfig } from '~~/utils/mdsite-config'
 
-const { mdAndUp } = useDisplay()
+const { mdAndUp, width } = useDisplay()
 const route = useRoute()
+const layout = (useRuntimeConfig().public.siteConfig as MdsiteConfig).themes.layout
 
 // Table of Contents state
 const desktopContentContainer = ref<HTMLElement>()
 const mobileContentContainer = ref<HTMLElement>()
 const { tocItems, activeId: activeHeadingId, shouldShowTOC, generateTOC } = useTableOfContents()
+const sidebarWidths = computed(() => resolveSidebarWidths(
+  layout['menu-width'], layout['toc-width'], width.value, shouldShowTOC.value
+))
 
 // Navigation state - gates the left drawer and hamburger toggle button.
 // loadTree() is invoked eagerly from the layout so the tree is populated even

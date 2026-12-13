@@ -175,7 +175,7 @@ export async function generateFavicons(options: GenerateFaviconsOptions = {}): P
 
 export interface GenerateWebManifestOptions {
   name?: string
-  themes?: MdsiteConfig['themes']
+  themes?: Pick<MdsiteConfig['themes'], 'light' | 'dark'>
   outputDir?: string
 }
 

@@ -109,9 +109,9 @@ const handlePrint = () => {
 
   /* When sidebars are visible, add margins */
   .app-bar.sidebars-visible :deep(.v-toolbar__content) {
-    margin-left: 320px;
-    margin-right: 320px;
-    max-width: calc(100vw - 320px - 320px);
+    margin-left: var(--menu-width);
+    margin-right: var(--toc-width);
+    max-width: calc(100vw - var(--menu-width) - var(--toc-width));
   }
 
   /* Adjust left icon margin when sidebars are visible */

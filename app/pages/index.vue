@@ -16,19 +16,15 @@
 
 <script setup lang="ts">
 import { withBasePath } from '../../utils/base-url'
-import { selectRouteSources } from '../../utils/content-routes'
-// Query home page content using Nuxt Content v3 API
-// server: true = Only query during SSR/prerendering, never on client
-// This prevents 3.5MB database download - client uses prerendered HTML
-const { data: page, pending } = await useAsyncData(
-  'content-home',
-  async () => {
-    const pages = await queryCollection('content').path('/').all()
-    const selected = selectRouteSources(pages.map(item => item.id.replace(/^content\//, ''))).get('/')
-    return pages.find(item => item.id.replace(/^content\//, '') === selected) ?? null
-  },
-  { server: true } // true = SSR/prerender only
+import { lookupCanonicalContent, normalizeContentRoute } from '~/composables/useCanonicalContent'
+const route = useRoute()
+const contentRoute = computed(() => normalizeContentRoute(route.path))
+const { data: canonicalContent, pending } = await useAsyncData(
+  computed(() => `canonical-content-${contentRoute.value}`),
+  () => lookupCanonicalContent(contentRoute.value),
+  { server: true }
 )
+const page = computed(() => canonicalContent.value?.route === contentRoute.value ? canonicalContent.value.page : null)
 provide('content-source-file', computed(() => page.value?.id.replace(/^content\//, '')))
 
 const siteConfig = useSiteConfig()

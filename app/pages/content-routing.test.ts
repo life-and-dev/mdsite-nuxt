@@ -31,6 +31,15 @@ async function compileComponent(relativePath: string, context: Context): Promise
     if (id === 'vue') return Vue
     if (id.endsWith('/utils/content-routes')) return contentRoutes
     if (id.endsWith('/utils/base-url')) return baseUrl
+    if (id === '~/composables/useCanonicalContent') {
+      return {
+        normalizeContentRoute: (path: string) => path.replace(/\/+$/, '') || '/',
+        lookupCanonicalContent: async (path: string) => {
+          const selected = contentRoutes.selectRouteSources(context.pages.map(page => page.id.replace(/^content\//, ''))).get(path)
+          return { route: path, page: context.pages.find(page => page.id === `content/${selected}`) ?? null }
+        },
+      }
+    }
     throw new Error(`Unexpected component dependency: ${id}`)
   }
   const queryCollection = vi.fn(() => ({

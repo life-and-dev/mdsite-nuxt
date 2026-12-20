@@ -1,103 +1,61 @@
-/**
- * Unit tests for `buildEditUrl`, the pure helper extracted from
- * `useSourceEdit`. The composable itself depends on Nuxt's auto-imported
- * `useRoute`/`useSiteConfig`, so the testable surface is the pure
- * function. The slug-derivation logic in `mapSiteConfig` is already
- * pinned by `useSiteConfig.test.ts`; these tests pin the URL-building
- * behavior — most importantly that a user-supplied `source-edit` URL
- * without a trailing slash still produces a valid path with exactly
- * one separator (no `…/blob/mainindex.md` bug, no duplicate slashes).
- */
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import { buildEditUrl, useSourceEdit } from './useSourceEdit'
 
-import { describe, expect, it } from 'vitest'
-import { buildEditUrl } from './useSourceEdit'
+const prefix = 'https://github.com/org/repo/edit/main'
 
 describe('buildEditUrl', () => {
-  describe('disabled prefix', () => {
-    it('returns undefined when prefix is empty', () => {
-      expect(buildEditUrl('', '/features/source-edit')).toBeUndefined()
-    })
-
-    it('returns undefined when prefix is whitespace-only', () => {
-      expect(buildEditUrl('   ', '/features/source-edit')).toBeUndefined()
-    })
-
-    it('does not depend on route path when prefix is empty', () => {
-      expect(buildEditUrl('', '/')).toBeUndefined()
-      expect(buildEditUrl('', '')).toBeUndefined()
-    })
+  it('requires both a prefix and a source file', () => {
+    expect(buildEditUrl('', 'index.md')).toBeUndefined()
+    expect(buildEditUrl('  ', 'index.md')).toBeUndefined()
+    expect(buildEditUrl(prefix)).toBeUndefined()
+    expect(buildEditUrl(prefix, '')).toBeUndefined()
   })
 
-  describe('separator normalization', () => {
-    const nestedPath = '/features/source-edit'
-
-    it('inserts a single "/" when prefix has no trailing slash', () => {
-      // Regression: previously produced `…/blob/mainfeatures/source-edit.md`.
-      expect(buildEditUrl('https://github.com/org/repo/blob/main', nestedPath))
-        .toBe('https://github.com/org/repo/blob/main/features/source-edit.md')
-    })
-
-    it('keeps exactly one "/" when prefix already has a trailing slash', () => {
-      expect(buildEditUrl('https://github.com/org/repo/blob/main/', nestedPath))
-        .toBe('https://github.com/org/repo/blob/main/features/source-edit.md')
-    })
-
-    it('collapses multiple trailing slashes to one', () => {
-      expect(buildEditUrl('https://github.com/org/repo/blob/main///', nestedPath))
-        .toBe('https://github.com/org/repo/blob/main/features/source-edit.md')
-      expect(buildEditUrl('https://github.com/org/repo/blob/main//', nestedPath))
-        .toBe('https://github.com/org/repo/blob/main/features/source-edit.md')
-    })
-
-    it('does not double-slash when prefix path component already ends with slash', () => {
-      // Defensive: ensures normalize strips every trailing slash, not just
-      // the last one.
-      expect(buildEditUrl('https://github.com/org/repo/blob/main//', '/index'))
-        .toBe('https://github.com/org/repo/blob/main/index.md')
-    })
+  it('normalizes the prefix without deriving a filename from a route', () => {
+    expect(buildEditUrl(`  ${prefix}///  `, 'index.md')).toBe(`${prefix}/index.md`)
+    expect(buildEditUrl(prefix, 'README.md')).toBe(`${prefix}/README.md`)
+    expect(buildEditUrl(prefix, 'guides/setup/index.md')).toBe(`${prefix}/guides/setup/index.md`)
   })
 
-  describe('route path handling', () => {
-    const prefix = 'https://github.com/org/repo/blob/main'
+  it('encodes reserved and Unicode characters in raw source filenames', () => {
+    expect(buildEditUrl(prefix, 'café/a #?%.md'))
+      .toBe(`${prefix}/caf%C3%A9/a%20%23%3F%25.md`)
+    expect(buildEditUrl(prefix, 'bad%escape.md')).toBe(`${prefix}/bad%25escape.md`)
+    expect(buildEditUrl(prefix, 'literal%2Fname.md')).toBe(`${prefix}/literal%252Fname.md`)
+    expect(buildEditUrl(prefix, 'raw%20name.md')).toBe(`${prefix}/raw%2520name.md`)
+    expect(buildEditUrl(prefix, 'raw name.md')).toBe(`${prefix}/raw%20name.md`)
+  })
+})
 
-    it('maps the root path "/" to index.md', () => {
-      expect(buildEditUrl(prefix, '/')).toBe(`${prefix}/index.md`)
-    })
+describe('useSourceEdit', () => {
+  afterEach(() => vi.unstubAllGlobals())
 
-    it('maps an empty path to index.md', () => {
-      expect(buildEditUrl(prefix, '')).toBe(`${prefix}/index.md`)
+  it('tracks the injected canonical source while navigation loads', () => {
+    const source = ref<string | undefined>('index.md')
+    vi.stubGlobal('useSiteConfig', () => ({ features: { sourceEdit: prefix } }))
+    vi.stubGlobal('inject', (key: string) => {
+      expect(key).toBe('canonical-content-source-file')
+      return source
     })
+    const { getEditUrl } = useSourceEdit()
 
-    it('strips a leading slash from nested paths', () => {
-      expect(buildEditUrl(prefix, '/features/source-edit'))
-        .toBe(`${prefix}/features/source-edit.md`)
-    })
-
-    it('passes nested paths without leading slash through unchanged', () => {
-      expect(buildEditUrl(prefix, 'features/source-edit'))
-        .toBe(`${prefix}/features/source-edit.md`)
-    })
-
-    it('handles single-segment nested paths', () => {
-      expect(buildEditUrl(prefix, '/menu'))
-        .toBe(`${prefix}/menu.md`)
-    })
+    expect(getEditUrl()).toBe(`${prefix}/index.md`)
+    source.value = undefined
+    expect(getEditUrl()).toBeUndefined()
+    source.value = 'divine/texts/1-john-5-20.md'
+    expect(getEditUrl()).toBe(`${prefix}/divine/texts/1-john-5-20.md`)
+    source.value = undefined
+    expect(getEditUrl()).toBeUndefined()
   })
 
-  describe('combined normalization + route handling', () => {
-    it('produces the documented URL for the docs site root with no trailing slash', () => {
-      // The exact case from the bug report: `mdsite.yml:6` has no trailing
-      // slash and the docs root resolves to `index.md`.
-      expect(buildEditUrl('https://github.com/life-and-dev/mdsite/blob/main', '/'))
-        .toBe('https://github.com/life-and-dev/mdsite/blob/main/index.md')
-    })
+  it('returns no href when injection or prefix is missing', () => {
+    vi.stubGlobal('useSiteConfig', () => ({ features: { sourceEdit: prefix } }))
+    vi.stubGlobal('inject', () => undefined)
+    expect(useSourceEdit().getEditUrl()).toBeUndefined()
 
-    it('produces the same URL whether or not the user adds a trailing slash', () => {
-      const a = buildEditUrl('https://github.com/org/repo/blob/main', '/features/source-edit')
-      const b = buildEditUrl('https://github.com/org/repo/blob/main/', '/features/source-edit')
-      const c = buildEditUrl('https://github.com/org/repo/blob/main///', '/features/source-edit')
-      expect(a).toBe(b)
-      expect(b).toBe(c)
-    })
+    vi.stubGlobal('useSiteConfig', () => ({ features: { sourceEdit: '' } }))
+    vi.stubGlobal('inject', () => ref('index.md'))
+    expect(useSourceEdit().getEditUrl()).toBeUndefined()
   })
 })

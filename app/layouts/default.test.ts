@@ -29,6 +29,12 @@ async function renderLayout(
     if (id === 'vue') return Vue
     if (id === '~/utils/sidebar-widths') return { resolveSidebarWidths }
     if (id === '~~/utils/base-url') return { withBasePath }
+    if (id === '~/composables/useCanonicalContent') {
+      return {
+        normalizeContentRoute: (path: string) => path.replace(/\/+$/, '') || '/',
+        lookupCanonicalContent: async (path: string) => ({ route: path, page: null })
+      }
+    }
     if (id === '~/composables/useTableOfContents') {
       return { useTableOfContents: () => ({
         tocItems: Vue.ref([]), activeId: Vue.ref(''), shouldShowTOC: Vue.ref(showToc), generateTOC: () => {}
@@ -41,14 +47,15 @@ async function renderLayout(
   }
   const evaluate = new Function(
     'module', 'exports', 'require', 'ref', 'computed', 'watch', 'provide', 'onMounted', 'onUnmounted',
-    'nextTick', 'useDisplay', 'useRoute', 'useRuntimeConfig', code
+    'nextTick', 'useDisplay', 'useRoute', 'useRuntimeConfig', 'useAsyncData', code
   )
   evaluate(
     module, module.exports, requireModule, Vue.ref, Vue.computed, Vue.watch, Vue.provide, Vue.onMounted,
     Vue.onUnmounted, Vue.nextTick,
     () => ({ mdAndUp: Vue.ref(viewportWidth >= 960), width: Vue.ref(viewportWidth) }),
-    () => ({}),
-    () => ({ public: { siteConfig: { themes: { layout } } } })
+    () => ({ path: '/' }),
+    () => ({ public: { siteConfig: { themes: { layout } } } }),
+    async (_key: unknown, load: () => Promise<unknown>) => ({ data: Vue.ref(await load()) })
   )
 
   const app = Vue.createSSRApp(module.exports.default)

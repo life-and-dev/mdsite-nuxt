@@ -13,23 +13,15 @@
 
 <script setup lang="ts">
 import { withBasePath } from '../../utils/base-url'
-import { selectRouteSources } from '../../utils/content-routes'
+import { lookupCanonicalContent, normalizeContentRoute } from '~/composables/useCanonicalContent'
 const route = useRoute()
-
-// Query content using Nuxt Content v3 API
-// server: true = Only query during SSR/prerendering, never on client
-// This prevents 3.5MB database download - client uses prerendered HTML
-const { data: page, pending } = await useAsyncData(
-  `content-${route.path}`,
-  async () => {
-    if (/(?:^|\/)index\/?$/.test(route.path)) return null
-    const pages = await queryCollection('content').path(route.path.replace(/\/+$/, '') || '/').all()
-    const sources = pages.map(item => item.id.replace(/^content\//, ''))
-    const selected = selectRouteSources(sources).get(route.path.replace(/\/+$/, '') || '/')
-    return pages.find(item => item.id.replace(/^content\//, '') === selected) ?? null
-  },
+const contentRoute = computed(() => normalizeContentRoute(route.path))
+const { data: canonicalContent, pending } = await useAsyncData(
+  computed(() => `canonical-content-${contentRoute.value}`),
+  () => lookupCanonicalContent(contentRoute.value),
   { server: true }
 )
+const page = computed(() => canonicalContent.value?.route === contentRoute.value ? canonicalContent.value.page : null)
 provide('content-source-file', computed(() => page.value?.id.replace(/^content\//, '')))
 
 // When no content matches the route, throw a fatal 404 so that:

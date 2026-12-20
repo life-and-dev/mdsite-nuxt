@@ -131,9 +131,20 @@ import { useNavigationTree } from '~/composables/useNavigationTree'
 import { resolveSidebarWidths } from '~/utils/sidebar-widths'
 import { withBasePath } from '~~/utils/base-url'
 import type { MdsiteConfig } from '~~/utils/mdsite-config'
+import { lookupCanonicalContent, normalizeContentRoute } from '~/composables/useCanonicalContent'
 
 const { mdAndUp, width } = useDisplay()
 const route = useRoute()
+const contentRoute = computed(() => normalizeContentRoute(route.path))
+const { data: canonicalContent } = await useAsyncData(
+  computed(() => `canonical-content-${contentRoute.value}`),
+  () => lookupCanonicalContent(contentRoute.value),
+  { server: true }
+)
+provide('canonical-content-source-file', computed(() => {
+  const content = canonicalContent.value
+  return content?.route === contentRoute.value ? content.page?.id.replace(/^content\//, '') : undefined
+}))
 const runtimeConfig = useRuntimeConfig()
 const layout = ref((runtimeConfig.public.siteConfig as MdsiteConfig).themes.layout)
 

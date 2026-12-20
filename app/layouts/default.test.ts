@@ -9,8 +9,13 @@ import type { Component } from 'vue'
 import { describe, expect, it } from 'vitest'
 
 import { resolveSidebarWidths } from '../utils/sidebar-widths'
+import { withBasePath } from '../../utils/base-url'
 
-async function renderLayout(viewportWidth: number, showToc: boolean): Promise<string> {
+async function renderLayout(
+  viewportWidth: number,
+  showToc: boolean,
+  layout = { 'menu-width': 500, 'toc-width': 500 }
+): Promise<string> {
   const filename = fileURLToPath(new URL('./default.vue', import.meta.url))
   const { descriptor, errors } = parse(readFileSync(filename, 'utf8'), { filename })
   expect(errors).toEqual([])
@@ -23,6 +28,7 @@ async function renderLayout(viewportWidth: number, showToc: boolean): Promise<st
   const requireModule = (id: string): unknown => {
     if (id === 'vue') return Vue
     if (id === '~/utils/sidebar-widths') return { resolveSidebarWidths }
+    if (id === '~~/utils/base-url') return { withBasePath }
     if (id === '~/composables/useTableOfContents') {
       return { useTableOfContents: () => ({
         tocItems: Vue.ref([]), activeId: Vue.ref(''), shouldShowTOC: Vue.ref(showToc), generateTOC: () => {}
@@ -42,7 +48,7 @@ async function renderLayout(viewportWidth: number, showToc: boolean): Promise<st
     Vue.onUnmounted, Vue.nextTick,
     () => ({ mdAndUp: Vue.ref(viewportWidth >= 960), width: Vue.ref(viewportWidth) }),
     () => ({}),
-    () => ({ public: { siteConfig: { themes: { layout: { 'menu-width': 500, 'toc-width': 500 } } } } })
+    () => ({ public: { siteConfig: { themes: { layout } } } })
   )
 
   const app = Vue.createSSRApp(module.exports.default)
@@ -61,6 +67,12 @@ async function renderLayout(viewportWidth: number, showToc: boolean): Promise<st
 }
 
 describe('desktop sidebar layout', () => {
+  it('renders configured widths in initial static HTML', async () => {
+    const html = await renderLayout(1600, true, { 'menu-width': 256, 'toc-width': 384 })
+
+    expect(html).toContain('--menu-width:256px;--toc-width:384px;')
+  })
+
   it('applies scaled widths to drawers and app-bar variables', async () => {
     const html = await renderLayout(960, true)
 

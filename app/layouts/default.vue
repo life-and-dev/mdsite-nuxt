@@ -129,18 +129,20 @@
 import { useTableOfContents } from '~/composables/useTableOfContents'
 import { useNavigationTree } from '~/composables/useNavigationTree'
 import { resolveSidebarWidths } from '~/utils/sidebar-widths'
+import { withBasePath } from '~~/utils/base-url'
 import type { MdsiteConfig } from '~~/utils/mdsite-config'
 
 const { mdAndUp, width } = useDisplay()
 const route = useRoute()
-const layout = (useRuntimeConfig().public.siteConfig as MdsiteConfig).themes.layout
+const runtimeConfig = useRuntimeConfig()
+const layout = ref((runtimeConfig.public.siteConfig as MdsiteConfig).themes.layout)
 
 // Table of Contents state
 const desktopContentContainer = ref<HTMLElement>()
 const mobileContentContainer = ref<HTMLElement>()
 const { tocItems, activeId: activeHeadingId, shouldShowTOC, generateTOC } = useTableOfContents()
 const sidebarWidths = computed(() => resolveSidebarWidths(
-  layout['menu-width'], layout['toc-width'], width.value, shouldShowTOC.value
+  layout.value['menu-width'], layout.value['toc-width'], width.value, shouldShowTOC.value
 ))
 
 // Navigation state - gates the left drawer and hamburger toggle button.
@@ -220,6 +222,13 @@ const onAfterPrint = () => {
 }
 
 onMounted(() => {
+  if (import.meta.dev) {
+    $fetch<MdsiteConfig['themes']['layout'] | null>(withBasePath('/api/_mdsite-layout', runtimeConfig.app.baseURL), {
+      cache: 'no-store'
+    }).then((updated) => {
+      if (updated) layout.value = updated
+    }).catch(() => {})
+  }
   // Eagerly load the navigation tree so hasMultipleMenuItems can reactively
   // flip to true once data arrives, even when the menu drawer is initially
   // hidden because the tree is still empty.

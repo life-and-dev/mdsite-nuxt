@@ -1,6 +1,6 @@
 {
   "name": "mdsite-nuxt-renderer",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "type": "module",
   "private": true,
   "description": "Nuxt-based renderer for MD-Site CLI utility",

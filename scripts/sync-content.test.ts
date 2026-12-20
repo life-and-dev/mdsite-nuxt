@@ -94,4 +94,20 @@ describe('content watcher exclusions', () => {
     expect(generateSearchIndexJsonMock).toHaveBeenCalledTimes(1)
     expect(generateFooterJsonMock).toHaveBeenCalledTimes(1)
   })
+
+  it.each(['add', 'change', 'unlink'])('regenerates navigation and search after a live Markdown %s event', async (event) => {
+    vi.useFakeTimers()
+    try {
+      await startWatcher()
+      eventHandlers.get(event)?.(path.join(tempDir, 'foo', 'index.md'))
+
+      expect(generateNavigationJsonMock).toHaveBeenCalledTimes(1)
+      expect(generateSearchIndexJsonMock).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(generateNavigationJsonMock).toHaveBeenCalledTimes(2)
+      expect(generateSearchIndexJsonMock).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import fsExtra from 'fs-extra'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { buildContentData, generateNavigationJson, generateSearchIndexJson, generateFooterJson } from './generate-indices.js'
@@ -108,6 +109,64 @@ describe('generated content indices', () => {
         title: 'Guide',
       }),
     ])
+  })
+
+  describe('route source policy', () => {
+    it.each([
+      ['directory first', ['foo', 'foo.md']],
+      ['file first', ['foo.md', 'foo']],
+    ])('selects the direct file in navigation and search with %s traversal', async (_order, entries) => {
+      delete process.env.MDSITE_CONFIG_PATH
+      await fs.mkdir(path.join(contentDir, 'foo'), { recursive: true })
+      await fs.writeFile(path.join(contentDir, 'foo.md'), '# Direct Foo\n\nDirect content.', 'utf8')
+      await fs.writeFile(path.join(contentDir, 'foo', 'index.md'), '# Nested Foo\n\nNested content.', 'utf8')
+      const readdirSpy = vi.spyOn(fsExtra, 'readdir').mockImplementation((async (dir: string) => {
+        if (dir === contentDir) return entries
+        return fs.readdir(dir)
+      }) as typeof fsExtra.readdir)
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      try {
+        await buildContentData()
+        const navigation: MinimalTreeNode[] = JSON.parse(await fs.readFile(path.join(publicDir, '_navigation.json'), 'utf8'))
+        const search = JSON.parse(await fs.readFile(path.join(publicDir, '_search-index.json'), 'utf8'))
+        expect(flattenNavigation(navigation)).toEqual([
+          expect.objectContaining({ path: '/foo', title: 'Direct Foo' }),
+        ])
+        expect(search).toEqual([
+          expect.objectContaining({ path: '/foo', title: 'Direct Foo', excerpt: 'Direct content.' }),
+        ])
+        expect(warnSpy.mock.calls.some(call => {
+          const warning = call.map(String).join(' ')
+          return warning.includes('/foo') && warning.includes('foo.md') && warning.includes('foo/index.md')
+        })).toBe(true)
+      } finally {
+        readdirSpy.mockRestore()
+        warnSpy.mockRestore()
+      }
+    })
+
+    it('indexes a nested landing page at its canonical route without collision warnings', async () => {
+      delete process.env.MDSITE_CONFIG_PATH
+      await fs.mkdir(path.join(contentDir, 'foo'), { recursive: true })
+      await fs.writeFile(path.join(contentDir, 'foo', 'index.md'), '# Foo Landing\n\nLanding content.', 'utf8')
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      try {
+        await buildContentData()
+        const navigation: MinimalTreeNode[] = JSON.parse(await fs.readFile(path.join(publicDir, '_navigation.json'), 'utf8'))
+        const search = JSON.parse(await fs.readFile(path.join(publicDir, '_search-index.json'), 'utf8'))
+        expect(flattenNavigation(navigation)).toEqual([
+          expect.objectContaining({ path: '/foo', title: 'Foo Landing' }),
+        ])
+        expect(search).toEqual([
+          expect.objectContaining({ path: '/foo', title: 'Foo Landing', excerpt: 'Landing content.' }),
+        ])
+        expect(warnSpy.mock.calls.some(call => call.map(String).join(' ').includes('collision'))).toBe(false)
+      } finally {
+        warnSpy.mockRestore()
+      }
+    })
   })
 
   it('keeps default internal files out of all generated metadata', async () => {
@@ -400,7 +459,7 @@ describe('generated content indices', () => {
         {
           path: '/guide', title: 'Guide', type: 'link', isPrimary: true,
           children: [
-            { path: '/guide', title: 'Guide Landing', type: 'link', isPrimary: true },
+            { path: '/guide', title: 'Guide', type: 'link', isPrimary: true },
             { path: '/guide', title: 'Home /::', type: 'link', isPrimary: false },
             {
               path: '/guide/topic', title: 'Topic', type: 'link', isPrimary: true,
@@ -412,7 +471,7 @@ describe('generated content indices', () => {
                 {
                   path: '/guide/topic/deep', title: 'Deep', type: 'link', isPrimary: true,
                   children: [
-                    { path: '/guide/topic/deep', title: 'Deep Landing', type: 'link', isPrimary: true },
+                    { path: '/guide/topic/deep', title: 'Deep', type: 'link', isPrimary: true },
                     { path: '/guide/topic/deep/page', title: 'Deep Page', type: 'link', isPrimary: true },
                     { path: '/guide/topic/deep/page', title: 'Deep Page', type: 'link', isPrimary: true },
                     { path: '/guide/topic/deep/page', title: 'Page /::', type: 'link', isPrimary: false },

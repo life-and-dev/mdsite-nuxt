@@ -5,6 +5,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import { parse as parseYaml } from 'yaml'
 import { createContentIgnore, matches } from '../utils/content-ignore'
+import { sourceFileToRoute, selectRouteSources } from '../utils/content-routes'
 import { loadMdsiteConfigSync } from '../utils/mdsite-config'
 import type { MdsiteFooterItem, MdsiteMenuItem } from '../utils/mdsite-config'
 
@@ -85,13 +86,23 @@ function extractMarkdownMetadata(content: string): {
 /**
  * Get markdown file path from relative path
  */
-function getMarkdownPath(relativePath: string): string {
+function getMarkdownPath(relativePath: string): string | null {
     const sourceDir = getSourceDir()
-    // If it already has an extension, don't append .md
-    if (relativePath.endsWith('.md')) {
-        return path.join(sourceDir, relativePath)
+    const route = sourceFileToRoute(relativePath.endsWith('.md') ? relativePath : `${relativePath}.md`)
+    const candidates = route === '/' ? ['index.md'] : [`${route.slice(1)}.md`, `${route.slice(1)}/index.md`]
+    const contentIgnore = getConfiguredContentIgnore(sourceDir)
+    let hasDraft = false
+    for (const candidate of candidates) {
+        if (candidate.endsWith('.draft.md')) {
+            hasDraft = fs.existsSync(path.join(sourceDir, candidate))
+            continue
+        }
+        if (!matches(contentIgnore, candidate) && fs.existsSync(path.join(sourceDir, candidate))) {
+            return path.join(sourceDir, candidate)
+        }
     }
-    return path.join(sourceDir, `${relativePath}.md`)
+    if (hasDraft) return null
+    return path.join(sourceDir, candidates.find(candidate => !candidate.endsWith('.draft.md'))!)
 }
 
 function getConfiguredContentIgnore(sourceDir: string): ReturnType<typeof createContentIgnore> {
@@ -143,11 +154,7 @@ export interface MinimalTreeNode {
  *   /architecture   -> /architecture
  */
 function normalizeIndexPath(resolvedPath: string): string {
-    if (resolvedPath === '/index') return '/'
-    if (resolvedPath.endsWith('/index')) {
-        return resolvedPath.slice(0, -('/index'.length))
-    }
-    return resolvedPath
+    return sourceFileToRoute(resolvedPath.endsWith('.md') ? resolvedPath : `${resolvedPath}.md`)
 }
 
 /**
@@ -223,6 +230,7 @@ async function processMenuItems(
                 continue
             }
             const markdownPath = getMarkdownPath(resolvedPath)
+            if (!markdownPath) continue
 
             let title: string | null = null
             let description: string | undefined = undefined
@@ -296,6 +304,8 @@ async function processMenuItems(
                         continue
                     }
                     const markdownPath = getMarkdownPath(submenuPath)
+                    if (!markdownPath) continue
+                    const explicitPath = path.join(getSourceDir(), submenuPath.endsWith('.md') ? submenuPath : `${submenuPath}.md`)
 
                     let title: string | null = null
                     let description: string | undefined = undefined
@@ -304,7 +314,9 @@ async function processMenuItems(
                         if (await fs.pathExists(markdownPath)) {
                             const content = await fs.readFile(markdownPath, 'utf-8')
                             const metadata = extractMarkdownMetadata(content)
-                            title = metadata.title
+                            if (explicitPath === markdownPath && await fs.pathExists(explicitPath)) {
+                                title = metadata.title
+                            }
                             description = metadata.description
                         }
                     } catch (e) {
@@ -334,6 +346,7 @@ async function processMenuItems(
                         continue
                     }
                     const markdownPath = getMarkdownPath(resolvedPath)
+                    if (!markdownPath) continue
                     let description: string | undefined = undefined
 
                     try {
@@ -648,6 +661,7 @@ async function processFooterItems(
             if (!normalizedPath || isIgnoredMarkdownPath(contentIgnore, normalizedPath)) {
                 continue
             }
+            if (!getMarkdownPath(normalizedPath)) continue
             const title = await readH1Title(normalizedPath) ?? item
             links.push({
                 path: normalizedPath,
@@ -701,6 +715,7 @@ async function processFooterItems(
         if (isIgnoredMarkdownPath(contentIgnore, normalizedPath)) {
             continue
         }
+        if (!getMarkdownPath(normalizedPath)) continue
 
         // Object form always wins for the title, mirroring how the `menu`
         // parser treats custom labels as overrides of the file's H1.
@@ -721,6 +736,7 @@ async function processFooterItems(
  */
 async function readH1Title(normalizedPath: string): Promise<string | null> {
     const markdownPath = getMarkdownPath(normalizedPath)
+    if (!markdownPath) return null
     try {
         if (await fs.pathExists(markdownPath)) {
             const content = await fs.readFile(markdownPath, 'utf-8')
@@ -877,14 +893,7 @@ function extractExcerpt(content: string): string | undefined {
  * Convert file path to URL path
  */
 function filePathToUrlPath(filePath: string, sourceDir: string): string {
-    const relativePath = path.relative(sourceDir, filePath)
-    const urlPath = '/' + relativePath
-        .replace(/\.md$/, '')
-        .replace(/index$/, '')
-        .replace(/\\/g, '/')
-        .replace(/\/+$/, '')
-
-    return urlPath === '' ? '/' : urlPath
+    return sourceFileToRoute(path.relative(sourceDir, filePath))
 }
 
 /**
@@ -915,7 +924,8 @@ function isExcludedSourceDir(name: string): boolean {
 async function getAllMarkdownFiles(
     dir: string,
     sourceDir: string,
-    contentIgnore: ReturnType<typeof createContentIgnore>
+    contentIgnore: ReturnType<typeof createContentIgnore>,
+    warnCollisions: boolean = false
 ): Promise<string[]> {
     const files: string[] = []
 
@@ -946,7 +956,19 @@ async function getAllMarkdownFiles(
         }
     }
 
-    return files
+    if (dir !== sourceDir) return files
+    const relativeFiles = files.map(file => path.relative(sourceDir, file).replaceAll(path.sep, '/'))
+    const selected = selectRouteSources(relativeFiles)
+    if (warnCollisions) {
+        for (const file of relativeFiles.sort()) {
+            const route = sourceFileToRoute(file)
+            const winner = selected.get(route)
+            if (winner && winner !== file) {
+                console.warn(`⚠️ Markdown route collision ${route}: ${winner} wins over ${file}`)
+            }
+        }
+    }
+    return [...selected.values()].map(file => path.join(sourceDir, file))
 }
 
 /**
@@ -958,7 +980,7 @@ export async function generateSearchIndexJson(): Promise<void> {
 
     const sourceDir = getSourceDir()
     const contentIgnore = getConfiguredContentIgnore(sourceDir)
-    const markdownFiles = await getAllMarkdownFiles(sourceDir, sourceDir, contentIgnore)
+    const markdownFiles = await getAllMarkdownFiles(sourceDir, sourceDir, contentIgnore, true)
 
     const index: SearchIndexEntry[] = []
 

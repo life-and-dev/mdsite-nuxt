@@ -245,12 +245,14 @@ export async function startWatcher(): Promise<FSWatcher> {
 
     const mdsiteConfigPath = getMdsiteConfigPath()
     const contentIgnore = getConfiguredContentIgnore()
-
-    const patterns = [
-        mdsiteConfigPath,
-        ...IMAGE_EXTS.map(ext => `${sourceDir}/**/*.${ext}`),
-        `${sourceDir}/**/*.md`            // Watch all markdown files
-    ]
+    const { config } = loadMdsiteConfigSync({ configPath: mdsiteConfigPath, contentPath: sourceDir })
+    const generatedDirs = [config.paths.build, config.paths.output]
+        .map(dir => path.resolve(path.dirname(mdsiteConfigPath), dir))
+        .concat(path.resolve(targetDir))
+        .filter(dir => {
+            const relative = path.relative(path.resolve(sourceDir), dir)
+            return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+        })
 
     // Skip draft Markdown and build/dependency directories separately from
     // `paths.ignore`. The matcher inspects every path segment so a hidden dir or
@@ -262,6 +264,12 @@ export async function startWatcher(): Promise<FSWatcher> {
         if (mdsiteConfigPath && path.resolve(filePath) === path.resolve(mdsiteConfigPath)) {
             return false
         }
+        if (generatedDirs.some(dir => {
+            const relative = path.relative(dir, path.resolve(filePath))
+            return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+        })) {
+            return true
+        }
         if (stats?.isDirectory && stats.isDirectory()) {
             return isExcludedSourceDir(path.basename(filePath))
                 || isConfiguredIgnored(contentIgnore, filePath, true)
@@ -272,7 +280,7 @@ export async function startWatcher(): Promise<FSWatcher> {
             || isConfiguredIgnored(contentIgnore, filePath)
     }
 
-    const watcher = chokidar.watch(patterns, {
+    const watcher = chokidar.watch([sourceDir, mdsiteConfigPath], {
         persistent: true,
         ignoreInitial: true, // Files already copied above
         ignored,
@@ -301,7 +309,7 @@ export async function startWatcher(): Promise<FSWatcher> {
                 regenerateNavigation()
                 regenerateSearchIndex()
                 regenerateFooter()
-            } else {
+            } else if (IMAGE_EXTS.includes(path.extname(fileName).slice(1))) {
                 copyImage(filePath, true, 'added')
             }
         })
@@ -323,7 +331,7 @@ export async function startWatcher(): Promise<FSWatcher> {
                 regenerateNavigation()
                 regenerateSearchIndex()
                 regenerateFooter()
-            } else {
+            } else if (IMAGE_EXTS.includes(path.extname(fileName).slice(1))) {
                 copyImage(filePath, true, 'updated')
             }
         })
@@ -342,7 +350,7 @@ export async function startWatcher(): Promise<FSWatcher> {
                 regenerateNavigation()
                 regenerateSearchIndex()
                 regenerateFooter()
-            } else {
+            } else if (IMAGE_EXTS.includes(path.extname(fileName).slice(1))) {
                 deleteImage(filePath)
             }
         })

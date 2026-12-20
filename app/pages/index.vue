@@ -16,14 +16,20 @@
 
 <script setup lang="ts">
 import { withBasePath } from '../../utils/base-url'
+import { selectRouteSources } from '../../utils/content-routes'
 // Query home page content using Nuxt Content v3 API
 // server: true = Only query during SSR/prerendering, never on client
 // This prevents 3.5MB database download - client uses prerendered HTML
 const { data: page, pending } = await useAsyncData(
   'content-home',
-  () => queryCollection('content').path('/').first(),
+  async () => {
+    const pages = await queryCollection('content').path('/').all()
+    const selected = selectRouteSources(pages.map(item => item.id.replace(/^content\//, ''))).get('/')
+    return pages.find(item => item.id.replace(/^content\//, '') === selected) ?? null
+  },
   { server: true } // true = SSR/prerender only
 )
+provide('content-source-file', computed(() => page.value?.id.replace(/^content\//, '')))
 
 const siteConfig = useSiteConfig()
 const title = page.value?.title || siteConfig.siteName || 'Home'
@@ -47,7 +53,7 @@ useHead(() => ({
     { property: 'og:image', content: withBasePath('/icon-512.png', appBaseURL) }
   ],
   link: [
-    ...(siteConfig.siteCanonical ? [{ rel: 'canonical', href: siteConfig.siteCanonical }] : [])
+    ...(siteConfig.siteCanonical ? [{ rel: 'canonical' as const, href: siteConfig.siteCanonical }] : [])
   ]
 }))
 

@@ -13,6 +13,7 @@
 
 <script setup lang="ts">
 import { withBasePath } from '../../utils/base-url'
+import { selectRouteSources } from '../../utils/content-routes'
 const route = useRoute()
 
 // Query content using Nuxt Content v3 API
@@ -20,9 +21,16 @@ const route = useRoute()
 // This prevents 3.5MB database download - client uses prerendered HTML
 const { data: page, pending } = await useAsyncData(
   `content-${route.path}`,
-  () => queryCollection('content').path(route.path).first(),
+  async () => {
+    if (/(?:^|\/)index\/?$/.test(route.path)) return null
+    const pages = await queryCollection('content').path(route.path.replace(/\/+$/, '') || '/').all()
+    const sources = pages.map(item => item.id.replace(/^content\//, ''))
+    const selected = selectRouteSources(sources).get(route.path.replace(/\/+$/, '') || '/')
+    return pages.find(item => item.id.replace(/^content\//, '') === selected) ?? null
+  },
   { server: true }
 )
+provide('content-source-file', computed(() => page.value?.id.replace(/^content\//, '')))
 
 // When no content matches the route, throw a fatal 404 so that:
 //  - SSR/dev shows the Nuxt error page with a real 404 status
@@ -61,7 +69,7 @@ useHead(() => ({
     { property: 'og:image', content: withBasePath('/icon-512.png', appBaseURL) }
   ],
   link: [
-    ...(siteConfig.siteCanonical ? [{ rel: 'canonical', href: `${siteConfig.siteCanonical}${route.path}` }] : [])
+    ...(siteConfig.siteCanonical ? [{ rel: 'canonical' as const, href: `${siteConfig.siteCanonical}${route.path}` }] : [])
   ]
 }))
 
